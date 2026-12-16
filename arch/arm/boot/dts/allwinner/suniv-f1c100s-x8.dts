@@ -194,7 +194,7 @@
 / {
 	display-engine {
 		compatible = "allwinner,suniv-f1c100s-display-engine";
-		allwinner,pipelines = <&be0>;
+		allwinner,pipelines = <&fe0>;
 		status = "okay";
 	};
 
@@ -204,9 +204,13 @@
 	 * are unused.
 	 */
 	fe0: display-frontend@1e00000 {
-		compatible = "allwinner,sun5i-a13-display-frontend";
+		compatible = "allwinner,suniv-f1c100s-display-frontend";
 		reg = <0x01e00000 0x20000>;
-		status = "disabled";
+		clocks = <&ccu CLK_BUS_DE_FE>, <&ccu CLK_DE_FE>,
+			 <&ccu CLK_DRAM_DE_FE>;
+		clock-names = "ahb", "mod", "ram";
+		resets = <&ccu RST_BUS_DE_FE>;
+		status = "okay";
 
 		ports {
 			#address-cells = <1>;

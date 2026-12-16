@@ -662,6 +662,11 @@ static int sun4i_frontend_runtime_resume(struct device *dev)
 
 	sun4i_frontend_scaler_init(frontend);
 
+	/* F1C100s: BIST_EN muxes the filter RAM to the CPU; release it to the scaler. */
+	if (frontend->data->has_bist_en)
+		regmap_write_bits(frontend->regs, SUN4I_FRONTEND_EN_REG,
+				  BIT(31), 0);
+
 	return 0;
 }
 
@@ -693,6 +698,12 @@ static const struct sun4i_frontend_data sun8i_a33_frontend = {
 	.has_coef_access_ctrl	= true,
 };
 
+static const struct sun4i_frontend_data suniv_f1c100s_frontend = {
+	.ch_phase		= { 0x400, 0xfc400 },
+	.has_coef_access_ctrl	= true,
+	.has_bist_en		= true,
+};
+
 const struct of_device_id sun4i_frontend_of_table[] = {
 	{
 		.compatible = "allwinner,sun4i-a10-display-frontend",
@@ -709,6 +720,10 @@ const struct of_device_id sun4i_frontend_of_table[] = {
 	{
 		.compatible = "allwinner,sun8i-a33-display-frontend",
 		.data = &sun8i_a33_frontend
+	},
+	{
+		.compatible = "allwinner,suniv-f1c100s-display-frontend",
+		.data = &suniv_f1c100s_frontend
 	},
 	{ }
 };

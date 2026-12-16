@@ -257,7 +257,7 @@ static int x8_power_get_property(struct power_supply *psy,
 }
 
 static const struct power_supply_desc x8_power_desc = {
-	.name = "x8-battery",
+	.name = "miyoo-battery",
 	.type = POWER_SUPPLY_TYPE_BATTERY,
 	.properties = x8_power_props,
 	.num_properties = ARRAY_SIZE(x8_power_props),
