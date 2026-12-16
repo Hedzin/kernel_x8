@@ -37,6 +37,9 @@ snapshot commit (upstream history is not included).
 
 ## Build
 
+Use a case-sensitive filesystem (Linux/WSL); Windows cannot check out kernel
+files that differ only by case (e.g. `xt_MARK.h` / `xt_mark.h`).
+
 Cross compiler: Ubuntu `gcc-arm-linux-gnueabi` (ARMv5 soft-float).
 
 ```sh
