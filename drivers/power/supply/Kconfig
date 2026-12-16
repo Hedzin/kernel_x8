@@ -1018,4 +1018,12 @@ config FUEL_GAUGE_MM8013
 	  the state of charge, temperature, cycle count, actual and design
 	  capacity, etc.
 
+config BATTERY_X8
+	tristate "X8 handheld battery/charger/poweroff driver"
+	depends on OF && GPIOLIB
+	help
+	  Battery voltage (LRADC channel 0), charger detection (PA0) and
+	  poweroff via the power MCU line (PE2) on the X8 handheld
+	  (Allwinner F1C100s). Say Y to build it into the kernel.
+
 endif # POWER_SUPPLY

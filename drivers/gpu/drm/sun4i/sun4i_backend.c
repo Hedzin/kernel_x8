@@ -993,6 +993,9 @@ static const struct sun4i_backend_quirks sun8i_a33_backend_quirks = {
 static const struct sun4i_backend_quirks sun9i_backend_quirks = {
 };
 
+static const struct sun4i_backend_quirks suniv_f1c100s_backend_quirks = {
+};
+
 static const struct of_device_id sun4i_backend_of_table[] = {
 	{
 		.compatible = "allwinner,sun4i-a10-display-backend",
@@ -1021,6 +1024,10 @@ static const struct of_device_id sun4i_backend_of_table[] = {
 	{
 		.compatible = "allwinner,sun9i-a80-display-backend",
 		.data = &sun9i_backend_quirks,
+	},
+	{
+		.compatible = "allwinner,suniv-f1c100s-display-backend",
+		.data = &suniv_f1c100s_backend_quirks,
 	},
 	{ }
 };

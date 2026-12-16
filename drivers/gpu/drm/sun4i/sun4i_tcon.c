@@ -518,6 +518,9 @@ static void sun4i_tcon0_mode_set_rgb(struct sun4i_tcon *tcon,
 	tcon->dclk_max_div = 127;
 	clk_set_rate(tcon->dclk, mode->crtc_clock * 1000);
 
+	if (tcon->quirks->dclk_phase)
+		clk_set_phase(tcon->dclk, tcon->quirks->dclk_phase);
+
 	/* Set the resolution */
 	regmap_write(tcon->regs, SUN4I_TCON0_BASIC0_REG,
 		     SUN4I_TCON0_BASIC0_X(mode->crtc_hdisplay) |
@@ -531,6 +534,11 @@ static void sun4i_tcon0_mode_set_rgb(struct sun4i_tcon *tcon,
 	regmap_update_bits(tcon->regs, SUN4I_TCON0_CTL_REG,
 			   SUN4I_TCON0_CTL_CLK_DELAY_MASK,
 			   SUN4I_TCON0_CTL_CLK_DELAY(clk_delay));
+
+	/* suniv: bit 23 (TCON0_RB_Swap) matches the X8 panel wiring */
+	if (tcon->quirks->rb_swap)
+		regmap_update_bits(tcon->regs, SUN4I_TCON0_CTL_REG,
+				   BIT(23), BIT(23));
 
 	/*
 	 * This is called a backporch in the register documentation,
@@ -1536,6 +1544,16 @@ static const struct sun4i_tcon_quirks sun9i_a80_tcon_tv_quirks = {
 	.needs_edp_reset = true,
 };
 
+static const struct sun4i_tcon_quirks suniv_f1c100s_quirks = {
+	.has_channel_0		= true,
+	.dclk_min_div		= 4,
+	/* x8_lcd.c/U-Boot drives TCON0 with IO_POL = 0x10000000 (phase 1) */
+	.dclk_phase		= 120,
+	/* x8_lcd.c writes DCLK = 0xF<<28 | div and CTL bit 23 = 1 */
+	.dclk_en_31_28		= true,
+	.rb_swap		= true,
+};
+
 static const struct sun4i_tcon_quirks sun20i_d1_lcd_quirks = {
 	.has_channel_0		= true,
 	.dclk_min_div		= 1,
@@ -1560,6 +1578,7 @@ const struct of_device_id sun4i_tcon_of_table[] = {
 	{ .compatible = "allwinner,sun9i-a80-tcon-lcd", .data = &sun9i_a80_tcon_lcd_quirks },
 	{ .compatible = "allwinner,sun9i-a80-tcon-tv", .data = &sun9i_a80_tcon_tv_quirks },
 	{ .compatible = "allwinner,sun20i-d1-tcon-lcd", .data = &sun20i_d1_lcd_quirks },
+	{ .compatible = "allwinner,suniv-f1c100s-tcon", .data = &suniv_f1c100s_quirks },
 	{ .compatible = "allwinner,sun20i-d1-tcon-tv", .data = &sun8i_r40_tv_quirks },
 	{ }
 };

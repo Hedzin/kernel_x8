@@ -23,31 +23,40 @@ static inline struct sun4i_dclk *hw_to_dclk(struct clk_hw *hw)
 	return container_of(hw, struct sun4i_dclk, hw);
 }
 
+static u32 sun4i_dclk_gate_mask(struct sun4i_dclk *dclk)
+{
+	if (dclk->tcon->quirks->dclk_en_31_28)
+		return GENMASK(31, 28);
+
+	return BIT(SUN4I_TCON0_DCLK_GATE_BIT);
+}
+
 static void sun4i_dclk_disable(struct clk_hw *hw)
 {
 	struct sun4i_dclk *dclk = hw_to_dclk(hw);
+	u32 mask = sun4i_dclk_gate_mask(dclk);
 
-	regmap_update_bits(dclk->regmap, SUN4I_TCON0_DCLK_REG,
-			   BIT(SUN4I_TCON0_DCLK_GATE_BIT), 0);
+	regmap_update_bits(dclk->regmap, SUN4I_TCON0_DCLK_REG, mask, 0);
 }
 
 static int sun4i_dclk_enable(struct clk_hw *hw)
 {
 	struct sun4i_dclk *dclk = hw_to_dclk(hw);
+	u32 mask = sun4i_dclk_gate_mask(dclk);
 
 	return regmap_update_bits(dclk->regmap, SUN4I_TCON0_DCLK_REG,
-				  BIT(SUN4I_TCON0_DCLK_GATE_BIT),
-				  BIT(SUN4I_TCON0_DCLK_GATE_BIT));
+				  mask, mask);
 }
 
 static int sun4i_dclk_is_enabled(struct clk_hw *hw)
 {
 	struct sun4i_dclk *dclk = hw_to_dclk(hw);
+	u32 mask = sun4i_dclk_gate_mask(dclk);
 	u32 val;
 
 	regmap_read(dclk->regmap, SUN4I_TCON0_DCLK_REG, &val);
 
-	return val & BIT(SUN4I_TCON0_DCLK_GATE_BIT);
+	return (val & mask) == mask;
 }
 
 static unsigned long sun4i_dclk_recalc_rate(struct clk_hw *hw,

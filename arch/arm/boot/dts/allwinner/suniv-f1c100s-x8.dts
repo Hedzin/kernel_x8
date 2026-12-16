@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR X11)
+/*
+ * X8 handheld console (Allwinner F1C100s)
+ */
+
+/dts-v1/;
+#include "suniv-f1c100s.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "X8 handheld console";
+	compatible = "allwinner,suniv-f1c100s";
+
+	aliases {
+		mmc0 = &mmc0;
+		mmc1 = &mmc1;
+		serial2 = &uart2;
+	};
+
+	chosen {
+		stdout-path = "serial2:115200n8";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * U-Boot (board/sunxi/x8_lcd.c) brings up DE-BE/TCON0 and keeps
+		 * scanning out a 480x800 RGB565 buffer, 960 bytes per line.
+		 * Linux only renders into it (fbdev simplefb), no mode change.
+		 */
+		framebuffer@80c00000 {
+			compatible = "simple-framebuffer";
+			reg = <0x80c00000 0x000bb800>;
+			width = <480>;
+			height = <800>;
+			stride = <960>;
+			format = "r5g6b5";
+			status = "okay";
+		};
+	};
+
+	/*
+	 * The framebuffer sits between the kernel image (ends ~0x808b0ac8)
+	 * and U-Boot's bootz area (0x81000000+). Reserve it no-map so the
+	 * kernel neither allocates it nor treats it as linear-mapped RAM.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		framebuffer@80c00000 {
+			reg = <0x80c00000 0x000bb800>;
+			no-map;
+		};
+	};
+
+	vcc3v3: regulator-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	/*
+	 * Backlight: PE12 = PWM0 -> LT1937 SHDN, 20 kHz. 0..10 levels match
+	 * the MiyooCFW lid convention (/sys/class/backlight/backlight and
+	 * /mnt/.backlight.conf).
+	 */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		/* 1 kHz per LT1937 datasheet: SHDN PWM dimming range 1..10 kHz;
+		 * 20 kHz was too fast for SHDN/soft-start (no visible dimming). */
+		pwms = <&pwm 0 1000000 0>;
+		brightness-levels = <0 1 2 3 4 5 6 7 8 9 10>;
+		default-brightness-level = <8>;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x02000000>;	/* 32 MiB */
+	};
+};
+
+/*
+ * X8 has TX only on PE7; PE8 is wired to the LCD SPI SDO line.
+ * SDC1 (main/boot card) is on PC0-PC2 in 1-bit mode.
+ */
+&pio {
+	uart2_pe_pins: uart2-pe-pins {
+		pins = "PE7";
+		function = "uart2";
+	};
+
+	mmc0_pf_pins: mmc0-pf-pins {
+		pins = "PF0", "PF1", "PF2";
+		function = "mmc0";
+	};
+	mmc1_pc_pins: mmc1-pc-pins {
+		pins = "PC0", "PC1", "PC2";
+		function = "mmc1";
+	};
+};
+
+/* uart2 stays disabled: the 8250_dw probe wedges the kernel on this SoC.
+ * Console output works through earlycon=uart8250,mmio32,0x01c25800 and
+ * userspace logs via /dev/kmsg. */
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pe_pins>;
+	status = "disabled";
+};
+
+/* Main / boot SD slot (SDC1, PC0-PC2) - this is what the stock firmware uses */
+&mmc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc1_pc_pins>;
+	vmmc-supply = <&vcc3v3>;
+	vqmmc-supply = <&vcc3v3>;
+	broken-cd;
+	bus-width = <1>;
+	disable-wp;
+	status = "okay";
+};
+
+/* Second (user) SD slot (SDC0, PF0-PF5) is not populated on X8: PF0/PF4/PF5
+ * are the key matrix row/column lines, so keep SDC0 disabled. */
+&mmc0 {
+	status = "disabled";
+};
+
+&usb_otg {
+	dr_mode = "otg";
+	status = "okay";
+};
+
+&usbphy {
+	status = "okay";
+};
+
+/* USB gadget: MUSB + PHY in peripheral mode. Enables a CDC-ACM serial
+ * gadget so the host PC gets a virtual COM port for two-way control,
+ * since the on-board UART2 is TX-only. */
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&usbphy {
+	status = "okay";
+};
+
+&otg_sram {
+	status = "okay";
+};
+
+/* DRM stage 1: sun4i-drm (DE1 + TCON0) for suniv F1C100s */
+
+&pio {
+	lcd_rgb666_pins: lcd-rgb666-pins {
+		pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5",
+		       "PD6", "PD7", "PD8", "PD9", "PD10", "PD11",
+		       "PD13", "PD14", "PD15", "PD16", "PD17",
+		       "PD18", "PD19", "PD20", "PD21";
+		function = "lcd";
+	};
+
+	/*
+	 * PD12 is not part of the RGB bus: U-Boot keeps it as a GPIO output
+	 * driven high (lcd_spi_rs) even after the panel is in RGB mode.
+	 */
+	lcd_rs_hog: lcd-rs-hog {
+		gpio-hog;
+		gpios = <3 12 0>;
+		output-high;
+		line-name = "lcd-rs";
+	};
+
+	/* PE12 is PWM0 (LT1937 backlight dimming). */
+	pwm0_pe12_pins: pwm0-pe12-pins {
+		pins = "PE12";
+		function = "pwm0";
+	};
+
+	/* PA3 (TPY2) is the analog input of the resistor-ladder keypad. */
+	x8_adc_pins: x8-adc-pins {
+		pins = "PA3";
+		function = "rtp";
+		bias-disable;
+	};
+};
+
+/ {
+	display-engine {
+		compatible = "allwinner,suniv-f1c100s-display-engine";
+		allwinner,pipelines = <&be0>;
+		status = "okay";
+	};
+
+	/*
+	 * DE-FE is only referenced so that the backend can derive its id from
+	 * the upstream endpoint (reg = 0); it stays disabled, frontend features
+	 * are unused.
+	 */
+	fe0: display-frontend@1e00000 {
+		compatible = "allwinner,sun5i-a13-display-frontend";
+		reg = <0x01e00000 0x20000>;
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			fe0_out: port@1 {
+				reg = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				fe0_out_be0: endpoint@0 {
+					reg = <0>;
+					remote-endpoint = <&be0_in_fe0>;
+				};
+			};
+		};
+	};
+
+	be0: display-backend@1e60000 {
+		compatible = "allwinner,suniv-f1c100s-display-backend";
+		reg = <0x01e60000 0x10000>;
+		clocks = <&ccu CLK_BUS_DE_BE>, <&ccu CLK_DE_BE>,
+			 <&ccu CLK_DRAM_DE_BE>;
+		clock-names = "ahb", "mod", "ram";
+		resets = <&ccu RST_BUS_DE_BE>;
+		status = "okay";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			be0_in: port@0 {
+				reg = <0>;
+
+				be0_in_fe0: endpoint {
+					remote-endpoint = <&fe0_out_be0>;
+				};
+			};
+
+			be0_out: port@1 {
+				reg = <1>;
+
+				be0_out_tcon0: endpoint {
+					remote-endpoint = <&tcon0_in_be0>;
+				};
+			};
+		};
+	};
+
+	tcon0: lcd-controller@1c0c000 {
+		compatible = "allwinner,suniv-f1c100s-tcon";
+		reg = <0x01c0c000 0x1000>;
+		interrupts = <29>;
+		clocks = <&ccu CLK_BUS_LCD>, <&ccu CLK_TCON>;
+		clock-names = "ahb", "tcon-ch0";
+		clock-output-names = "tcon0-pixel-clock";
+		#clock-cells = <0>;
+		resets = <&ccu RST_BUS_LCD>;
+		reset-names = "lcd";
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd_rgb666_pins>;
+		status = "okay";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			tcon0_in: port@0 {
+				reg = <0>;
+
+				tcon0_in_be0: endpoint {
+					remote-endpoint = <&be0_out_tcon0>;
+				};
+			};
+
+			tcon0_out: port@1 {
+				reg = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				tcon0_out_panel: endpoint@0 {
+					reg = <0>;
+					remote-endpoint = <&panel_in>;
+				};
+			};
+		};
+	};
+
+	/*
+	 * Temporary stand-in panel for stage 1: generic panel-dpi (panel-simple)
+	 * with timings matching board/sunxi/x8_lcd.c in U-Boot. Stage 2 replaces
+	 * this with the ILI9806E driver + SPI init sequence.
+	 */
+	panel: panel {
+		compatible = "x8,ili9806e";
+		/*
+		 * No pinctrl node for PE8/PE9/PE10/PE12: the GPIO consumer
+		 * requests configure these pins as gpio_out through the
+		 * sunxi gpiochip (having both causes -EBUSY on probe).
+		 */
+		sdo-gpios = <&pio 4 8 GPIO_ACTIVE_HIGH>;
+		sck-gpios = <&pio 4 9 GPIO_ACTIVE_HIGH>;
+		csb-gpios = <&pio 4 10 GPIO_ACTIVE_HIGH>;
+		backlight = <&backlight>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&tcon0_out_panel>;
+			};
+		};
+	};
+
+	/*
+	 * X8 keypad: 2x4 GPIO matrix (PF0/PF4 rows, PF5/PE5/PE4/PA2 columns)
+	 * polled by x8-input, plus the PA3 TP ADC resistor-ladder keypad.
+	 * Matrix pins are requested as gpiolib GPIOs by the driver, so they
+	 * deliberately have no pinctrl node (see the panel note above).
+	 */
+	x8_input: input@1c24800 {
+		compatible = "x8,x8-input";
+		reg = <0x01c24800 0x400>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&x8_adc_pins>;
+		status = "okay";
+	};
+};
+
+/*
+ * X8 battery/charger/poweroff:
+ *   LRADC channel 0 -- battery voltage (stock adc_exp = 1178)
+ *   PA0 -- external power sense, active high (USB connected = 1, battery = 0)
+ *   PE3 -- power slider, active high = OFF (pulled down; ON = 0)
+ *   PE2 -- power MCU latch (high = keep power on, low = cut power)
+ */
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pe12_pins>;
+	status = "okay";
+};
+
+&lradc {
+	compatible = "x8,x8-power";
+	status = "okay";
+	x8,adc-exp = <1178>;
+	ext-power-gpios = <&pio 0 0 GPIO_ACTIVE_HIGH>;
+	power-switch-gpios = <&pio 4 3 GPIO_ACTIVE_HIGH>;
+	mcu-power-gpios = <&pio 4 2 GPIO_ACTIVE_HIGH>;
+};
+
+/* Internal F1C100s audio codec -> LM4890 speaker amplifier (PE11 = shutdown,
+ * active high enable). */
+&codec {
+	allwinner,pa-gpios = <&pio 4 11 GPIO_ACTIVE_HIGH>;
+	allwinner,audio-routing =
+		"Headphone", "HP",
+		"Speaker", "HP";
+	status = "okay";
+};

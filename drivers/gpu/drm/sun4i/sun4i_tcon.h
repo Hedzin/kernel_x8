@@ -244,6 +244,9 @@ struct sun4i_tcon_quirks {
 	bool	supports_lvds;   /* Does the TCON support an LVDS output? */
 	bool	polarity_in_ch0; /* some tcon1 channels have polarity bits in tcon0 pol register */
 	u8	dclk_min_div;	/* minimum divider for TCON0 DCLK */
+	u8	dclk_phase;	/* TCON0 IO_POL DCLK phase in degrees (0 = reset default) */
+	bool	dclk_en_31_28; /* TCON0_DCLK enable uses bits [31:28] (suniv) */
+	bool	rb_swap;	/* TCON0_CTL bit 23 swaps R/B at FIFO1 (suniv) */
 
 	/* callback to handle tcon muxing options */
 	int	(*set_mux)(struct sun4i_tcon *, const struct drm_encoder *);

@@ -25,6 +25,9 @@
 #include <linux/delay.h>
 #include <linux/ioport.h>
 #include <linux/init.h>
+#ifdef CONFIG_DEBUG_LL
+extern void printascii(const char *);
+#endif
 #include <linux/initrd.h>
 #include <linux/memblock.h>
 #include <linux/acpi.h>
@@ -902,6 +905,10 @@ static void __init early_numa_node_init(void)
 asmlinkage __visible __init __no_sanitize_address __noreturn __no_stack_protector
 void start_kernel(void)
 {
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG C1-start_kernel\n");
+#endif
 	char *command_line;
 	char *after_dashes;
 
@@ -923,6 +930,17 @@ void start_kernel(void)
 	page_address_init();
 	pr_notice("%s", linux_banner);
 	setup_arch(&command_line);
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG C2-after_setup_arch\n");
+#endif
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG cmdline=[");
+	if (boot_command_line[0])
+		printascii(boot_command_line);
+	else
+		printascii("<EMPTY>");
+	printascii("]\n");
+#endif
 	/* Static keys and static calls are needed by LSMs */
 	jump_label_init();
 	static_call_init();
@@ -938,6 +956,9 @@ void start_kernel(void)
 	pr_notice("Kernel command line: %s\n", saved_command_line);
 	/* parameters may set static keys */
 	parse_early_param();
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG C3-after_parse_early_param\n");
+#endif
 	after_dashes = parse_args("Booting kernel",
 				  static_command_line, __start___param,
 				  __stop___param - __start___param,

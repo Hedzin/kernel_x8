@@ -797,4 +797,16 @@ config KEYBOARD_CYPRESS_SF
 	  To compile this driver as a module, choose M here: the
 	  module will be called cypress-sf.
 
+config KEYBOARD_X8
+	tristate "X8 handheld matrix + TP ADC keypad"
+	depends on GPIOLIB
+	depends on OF
+	help
+	  Say Y to enable the polled input driver for the X8 handheld
+	  console: a 2x4 GPIO key matrix plus the F1C100s TP ADC
+	  resistor-ladder keypad.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called x8-input.
+
 endif

@@ -223,6 +223,17 @@ config DRM_PANEL_ILITEK_ILI9806E
 	  Say Y if you want to enable support for panels based on the
 	  Ilitek ILI9806E controller.
 
+config DRM_PANEL_X8_ILI9806E
+	tristate "X8 ILI9806E 480x800 RGB panel (bit-banged 9-bit SPI init)"
+	depends on OF
+	depends on GPIOLIB
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  Say Y to enable support for the Ilitek ILI9806E based 480x800
+	  RGB panel used in the X8 handheld console. The panel is driven
+	  over a parallel RGB666 interface and initialized over a bit-banged
+	  GPIO transport using three wires (SDO, SCK, CSB).
+
 config DRM_PANEL_ILITEK_ILI9881C
 	tristate "Ilitek ILI9881C-based panels"
 	depends on OF

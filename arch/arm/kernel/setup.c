@@ -4,6 +4,9 @@
  *
  *  Copyright (C) 1995-2001 Russell King
  */
+#ifdef CONFIG_DEBUG_LL
+extern void printascii(const char *);
+#endif
 #include <linux/efi.h>
 #include <linux/export.h>
 #include <linux/kernel.h>
@@ -1107,9 +1110,24 @@ void __init setup_arch(char **cmdline_p)
 	if (__atags_pointer)
 		atags_vaddr = FDT_VIRT_BASE(__atags_pointer);
 
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A0-after_setup_processor\n");
+#endif
 	setup_processor();
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A1-after_setup_processor_ret\n");
+#endif
 	if (atags_vaddr) {
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A2-before_setup_machine_fdt\n");
+#endif
 		mdesc = setup_machine_fdt(atags_vaddr);
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A3-after_setup_machine_fdt\n");
+#endif
 		if (mdesc)
 			memblock_reserve(__atags_pointer,
 					 fdt_totalsize(atags_vaddr));
@@ -1129,6 +1147,10 @@ void __init setup_arch(char **cmdline_p)
 	machine_name = mdesc->name;
 	dump_stack_set_arch_desc("%s", mdesc->name);
 
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A4-after_machine_desc\n");
+#endif
 	if (mdesc->reboot_mode != REBOOT_HARD)
 		reboot_mode = mdesc->reboot_mode;
 
@@ -1138,10 +1160,22 @@ void __init setup_arch(char **cmdline_p)
 	strscpy(cmd_line, boot_command_line, COMMAND_LINE_SIZE);
 	*cmdline_p = cmd_line;
 
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A5-before_early_fixmap\n");
+#endif
 	early_fixmap_init();
 	early_ioremap_init();
 
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A6-after_early_ioremap_init\n");
+#endif
+
 	parse_early_param();
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A7-after_parse_early_param\n");
+#endif
 
 #ifdef CONFIG_MMU
 	early_mm_init(mdesc);
@@ -1154,13 +1188,25 @@ void __init setup_arch(char **cmdline_p)
 	 * before reserving/allocating any memory
 	 */
 	adjust_lowmem_bounds();
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A8-after_adjust_lowmem_bounds\n");
+#endif
 	arm_memblock_init(mdesc);
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A9-after_arm_memblock_init\n");
+#endif
 	/* Memory may have been removed so recalculate the bounds. */
 	adjust_lowmem_bounds();
 
 	early_ioremap_reset();
 
 	paging_init(mdesc);
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A10-after_paging_init\n");
+#endif
 	kasan_init();
 	request_standard_resources(mdesc);
 
@@ -1171,6 +1217,14 @@ void __init setup_arch(char **cmdline_p)
 
 	unflatten_device_tree();
 
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A11-after_unflatten_device_tree\n");
+#endif
+
+
+#ifdef CONFIG_DEBUG_LL
+	printascii("X8DBG A12-before_arm_dt_init_cpu_maps\n");
+#endif
 	arm_dt_init_cpu_maps();
 	psci_dt_init();
 #ifdef CONFIG_SMP
