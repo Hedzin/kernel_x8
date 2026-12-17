@@ -55,8 +55,8 @@ static const int x8_col_gpios[4] = {
  * PF5, PE5, PE4, PA2 and read active high.
  */
 static const unsigned short x8_matrix_keymap[2][4] = {
-	{ BTN_X, BTN_Y, KEY_UP, KEY_LEFT },
-	{ BTN_B, BTN_A, KEY_DOWN, KEY_RIGHT },
+	{ KEY_LEFTSHIFT, KEY_SPACE, KEY_UP, KEY_LEFT },
+	{ KEY_LEFTCTRL, KEY_LEFTALT, KEY_DOWN, KEY_RIGHT },
 };
 
 /*
@@ -66,8 +66,8 @@ static const unsigned short x8_matrix_keymap[2][4] = {
  */
 #define X8_ADC_BANDS		9
 static const unsigned short x8_adc_keymap[X8_ADC_BANDS] = {
-	BTN_TR, BTN_TR2, BTN_TL2, BTN_TL, BTN_SELECT,
-	BTN_MODE, BTN_START, KEY_VOLUMEUP, KEY_VOLUMEDOWN,
+	KEY_BACKSPACE, KEY_PAGEDOWN, KEY_PAGEUP, KEY_TAB, KEY_ESC,
+	KEY_RIGHTCTRL, KEY_ENTER, KEY_VOLUMEUP, KEY_VOLUMEDOWN,
 };
 
 struct x8_debounce {
