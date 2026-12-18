@@ -460,10 +460,15 @@ static int sun4i_codec_prepare_playback(struct snd_pcm_substream *substream,
 	regmap_field_set_bits(scodec->reg_dac_fifoc,
 			      BIT(SUN4I_CODEC_DAC_FIFOC_FIFO_FLUSH));
 
-	/* Set TX FIFO Empty Trigger Level */
+	/*
+	 * Set TX FIFO Empty Trigger Level.  ePOS suniv audio.drv (and the
+	 * MiyooCFW suniv driver) use 0x3f; mainline uses 0xf.
+	 */
 	regmap_field_update_bits(scodec->reg_dac_fifoc,
 				 0x3f << SUN4I_CODEC_DAC_FIFOC_TX_TRIG_LEVEL,
-				 0xf << SUN4I_CODEC_DAC_FIFOC_TX_TRIG_LEVEL);
+				 (of_device_is_compatible(scodec->dev->of_node,
+							  "allwinner,suniv-f1c100s-codec") ?
+				  0x3f : 0xf) << SUN4I_CODEC_DAC_FIFOC_TX_TRIG_LEVEL);
 
 	if (substream->runtime->rate > 32000)
 		/* Use 64 bits FIR filter */
@@ -476,9 +481,18 @@ static int sun4i_codec_prepare_playback(struct snd_pcm_substream *substream,
 				 BIT(SUN4I_CODEC_DAC_FIFOC_FIR_VERSION),
 				 val);
 
-	/* Send zeros when we have an underrun */
-	regmap_field_clear_bits(scodec->reg_dac_fifoc,
-				BIT(SUN4I_CODEC_DAC_FIFOC_SEND_LASAT));
+	/*
+	 * ePOS suniv audio.drv sets SEND_LASAT: hold the last sample on
+	 * underrun instead of jumping to zero.  Other SoCs keep mainline
+	 * behaviour (send zeros).
+	 */
+	if (of_device_is_compatible(scodec->dev->of_node,
+				    "allwinner,suniv-f1c100s-codec"))
+		regmap_field_set_bits(scodec->reg_dac_fifoc,
+				      BIT(SUN4I_CODEC_DAC_FIFOC_SEND_LASAT));
+	else
+		regmap_field_clear_bits(scodec->reg_dac_fifoc,
+					BIT(SUN4I_CODEC_DAC_FIFOC_SEND_LASAT));
 
 	return 0;
 };

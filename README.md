@@ -39,7 +39,10 @@ snapshot commit (upstream history is not included).
   through `allwinner,pa-gpios = <&pio 4 11 GPIO_ACTIVE_HIGH>` and DAPM
   `Speaker` routing; HP mute is released and `HPVOL=59/63` by default so
   stock-style playback works out of the box.  `sun4i_codec_suniv_set_hp_volume()`
-  exposes the Miyoo 0..9 volume scale to `/dev/miyoo_snd`.
+  exposes the Miyoo 0..9 volume scale to `/dev/miyoo_snd`.  On suniv the DAC
+  FIFO uses the same settings as ePOS `audio.drv` and MiyooCFW `miyoo.c`:
+  `TX_TRIG_LEVEL=0x3f` and `SEND_LASAT=1` (hold the last sample on underrun);
+  other SoCs keep the mainline values.
 - **SD cards**: SDC1 (`mmc1`, PC0-PC5) is the boot card.  The second user
   slot SDC0 (`mmc0`) works in 1-bit mode on PF1=D0 / PF2=CLK / PF3=CMD
   (`broken-cd`, no write-protect); PF0/PF4/PF5 stay GPIO for the key matrix.
