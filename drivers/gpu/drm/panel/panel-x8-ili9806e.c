@@ -13,6 +13,7 @@
 #include <linux/kstrtox.h>
 #include <linux/media-bus-format.h>
 #include <linux/mod_devicetable.h>
+#include <linux/of.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
@@ -23,6 +24,8 @@
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
+
+#include "../sun4i/sun4i_x8.h"
 
 struct x8_init_cmd {
 	u8 cmd;
@@ -161,6 +164,7 @@ struct x8_panel {
 	struct mutex lock;	/* protects register writes vs. sysfs attrs */
 	u8 colmod;		/* runtime COLMOD value: 0x55 (RGB565) or 0x66 (RGB666) */
 	u8 gamma_idx;		/* index into x8_gamma_profiles */
+	bool hw_rotate;		/* expose logical 256x240 mode, rotated by sun4i-drm */
 };
 
 /*
@@ -407,18 +411,24 @@ static int x8_panel_get_modes(struct drm_panel *panel,
 			      struct drm_connector *connector)
 {
 	static const u32 bus_format = MEDIA_BUS_FMT_RGB666_1X18;
+	struct x8_panel *ctx = to_x8_panel(panel);
 	struct drm_display_mode *mode;
 
 	mode = drm_mode_create(connector->dev);
 	if (!mode)
 		return -ENOMEM;
 
+	/*
+	 * With x8,hw-rotate the panel still scans the physical 480x800
+	 * timing (same totals, sync and pixel clock), but the DRM mode is
+	 * the logical 256x240 framebuffer rotated and scaled by sun4i-drm.
+	 */
 	mode->clock = 33333;
-	mode->hdisplay = 480;
+	mode->hdisplay = ctx->hw_rotate ? SUN4I_X8_LOGICAL_W : 480;
 	mode->hsync_start = 550;
 	mode->hsync_end = 580;
 	mode->htotal = 590;
-	mode->vdisplay = 800;
+	mode->vdisplay = ctx->hw_rotate ? SUN4I_X8_LOGICAL_H : 800;
 	mode->vsync_start = 870;
 	mode->vsync_end = 875;
 	mode->vtotal = 900;
@@ -460,6 +470,7 @@ static int x8_panel_probe(struct platform_device *pdev)
 	mutex_init(&ctx->lock);
 	ctx->colmod = 0x55;
 	ctx->gamma_idx = 0;
+	ctx->hw_rotate = of_property_read_bool(dev->of_node, "x8,hw-rotate");
 	ctx->sdo = devm_gpiod_get(dev, "sdo", GPIOD_OUT_LOW);
 	if (IS_ERR(ctx->sdo))
 		return dev_err_probe(dev, PTR_ERR(ctx->sdo),

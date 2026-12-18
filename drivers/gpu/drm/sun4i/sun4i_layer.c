@@ -6,14 +6,20 @@
  * Maxime Ripard <maxime.ripard@free-electrons.com>
  */
 
+#include <linux/io.h>
+#include <linux/suniv_macc.h>
+
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_blend.h>
+#include <drm/drm_fb_dma_helper.h>
+#include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_atomic_helper.h>
 
 #include "sun4i_backend.h"
 #include "sun4i_frontend.h"
 #include "sun4i_layer.h"
+#include "sun4i_x8.h"
 #include "sunxi_engine.h"
 
 static void sun4i_backend_layer_reset(struct drm_plane *plane)
@@ -46,6 +52,7 @@ sun4i_backend_layer_duplicate_state(struct drm_plane *plane)
 
 	__drm_atomic_helper_plane_duplicate_state(plane, &copy->state);
 	copy->uses_frontend = orig->uses_frontend;
+	copy->hw_rotate = orig->hw_rotate;
 
 	return &copy->state;
 }
@@ -80,6 +87,69 @@ static void sun4i_backend_layer_atomic_disable(struct drm_plane *plane,
 	}
 }
 
+/*
+ * X8 hardware-rotated low-res mode: rotate the logical 256x240 XRGB8888
+ * framebuffer into the backend's 240x256 scratch buffer with MACC, then let
+ * the frontend scale that scratch buffer to the physical 480x800 panel.
+ * Runs in the atomic commit worker context, so sleeping is allowed.
+ */
+static void sun4i_x8_update_plane(struct sun4i_layer *layer,
+				  struct drm_plane *plane)
+{
+	struct sun4i_backend *backend = layer->backend;
+	struct sun4i_frontend *frontend = backend->frontend;
+	struct drm_plane_state *state = plane->state;
+	struct drm_framebuffer *fb = state->fb;
+	unsigned int idx = backend->x8_rot_idx;
+	dma_addr_t src_pa, dst_pa;
+	u32 status = 0;
+	int ret;
+
+	sun4i_frontend_init(frontend);
+
+	if (!backend->x8_rot_buf[idx]) {
+		pr_err_ratelimited("sun4i-drm: x8 rotation scratch buffer missing\n");
+		return;
+	}
+	dst_pa = backend->x8_rot_pa[idx];
+
+	src_pa = drm_fb_dma_get_gem_addr(fb, state, 0);
+
+	/*
+	 * The framebuffer is write-combined; make sure the CPU stores are in
+	 * DRAM before MACC reads the buffer.
+	 */
+	mb();
+	ret = macc_kernel_rotate(src_pa, dst_pa, fb->width, fb->height,
+				 MACC_MODE_ROT90_CCW, &status);
+	if (ret)
+		pr_err_ratelimited("sun4i-drm: x8 MACC rotate failed: %d status=%08x\n",
+				   ret, status);
+
+	sun4i_frontend_update_coord_raw(frontend, SUN4I_X8_ROT_W,
+					SUN4I_X8_ROT_H, SUN4I_X8_OUT_W,
+					SUN4I_X8_OUT_H);
+	sun4i_frontend_update_buffer_pa(frontend, dst_pa, SUN4I_X8_ROT_PITCH);
+	sun4i_frontend_update_formats(frontend, plane, DRM_FORMAT_XRGB8888);
+	sun4i_backend_update_layer_frontend(backend, layer->id,
+					    DRM_FORMAT_XRGB8888);
+	sun4i_frontend_enable(frontend);
+
+	sun4i_backend_update_layer_coord_size(backend, layer->id,
+					      SUN4I_X8_LAYER_X,
+					      SUN4I_X8_LAYER_Y,
+					      SUN4I_X8_LAYER_W,
+					      SUN4I_X8_LAYER_H);
+	sun4i_backend_update_layer_zpos(backend, layer->id, plane);
+	sun4i_backend_layer_enable(backend, layer->id, true);
+
+	/*
+	 * The next commit rotates into the other scratch buffer, so MACC never
+	 * overwrites the buffer currently being scanned out by DE-FE.
+	 */
+	backend->x8_rot_idx = idx ^ 1;
+}
+
 static void sun4i_backend_layer_atomic_update(struct drm_plane *plane,
 					      struct drm_atomic_state *state)
 {
@@ -91,6 +161,11 @@ static void sun4i_backend_layer_atomic_update(struct drm_plane *plane,
 	struct sun4i_frontend *frontend = backend->frontend;
 
 	sun4i_backend_cleanup_layer(backend, layer->id);
+
+	if (layer_state->uses_frontend && layer_state->hw_rotate) {
+		sun4i_x8_update_plane(layer, plane);
+		return;
+	}
 
 	if (layer_state->uses_frontend) {
 		sun4i_frontend_init(frontend);

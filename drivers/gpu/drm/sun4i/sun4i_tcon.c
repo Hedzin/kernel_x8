@@ -37,6 +37,7 @@
 #include "sun4i_tcon.h"
 #include "sun6i_mipi_dsi.h"
 #include "sun4i_tcon_dclk.h"
+#include "sun4i_x8.h"
 #include "sun8i_tcon_top.h"
 #include "sunxi_engine.h"
 
@@ -522,9 +523,23 @@ static void sun4i_tcon0_mode_set_rgb(struct sun4i_tcon *tcon,
 		clk_set_phase(tcon->dclk, tcon->quirks->dclk_phase);
 
 	/* Set the resolution */
-	regmap_write(tcon->regs, SUN4I_TCON0_BASIC0_REG,
-		     SUN4I_TCON0_BASIC0_X(mode->crtc_hdisplay) |
-		     SUN4I_TCON0_BASIC0_Y(mode->crtc_vdisplay));
+	{
+		u32 x = mode->crtc_hdisplay, y = mode->crtc_vdisplay;
+
+		/*
+		 * X8 hardware-rotated low-res mode: the DRM mode is the
+		 * logical 256x240 framebuffer, while the panel is still
+		 * scanned out at its physical 480x800 resolution.
+		 */
+		if (sun4i_x8_logical_mode(mode)) {
+			x = SUN4I_X8_PHYS_W;
+			y = SUN4I_X8_PHYS_H;
+		}
+
+		regmap_write(tcon->regs, SUN4I_TCON0_BASIC0_REG,
+			     SUN4I_TCON0_BASIC0_X(x) |
+			     SUN4I_TCON0_BASIC0_Y(y));
+	}
 
 	/* Set dithering if needed */
 	sun4i_tcon0_mode_set_dithering(tcon, connector);

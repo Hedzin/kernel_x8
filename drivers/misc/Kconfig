@@ -628,4 +628,21 @@ source "drivers/misc/uacce/Kconfig"
 source "drivers/misc/pvpanic/Kconfig"
 source "drivers/misc/mchp_pci1xxxx/Kconfig"
 source "drivers/misc/keba/Kconfig"
+config X8_MIYOO_COMPAT
+	bool "X8 MiyooCFW userspace compatibility devices (/dev/miyoo_snd|kbd|fb0)"
+	depends on ARCH_SUNIV || ARCH_SUNXI || COMPILE_TEST
+	help
+	  Character-device ABI shims for MiyooCFW userspace (GMenu2X, daemon,
+	  miyooctl): /dev/miyoo_snd volume/jack, /dev/miyoo_kbd layout/hotkey,
+	  /dev/miyoo_fb0 TEFIX.  Volume maps to the F1C100s sun4i-codec output
+	  mixer; other controls are stored with no hardware effect on X8.
+
+config SUNIV_MACC
+	tristate "Allwinner suniv MACC 2D rotation engine"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on DMA_SHARED_BUFFER
+	help
+	  Support for the Allwinner F1C100s/F1C200s MACC 2D engine
+	  (XRGB8888 copy, rotation and mirroring) via dma-buf.
+
 endmenu

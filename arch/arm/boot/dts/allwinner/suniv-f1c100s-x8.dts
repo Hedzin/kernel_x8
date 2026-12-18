@@ -93,8 +93,10 @@
 		function = "uart2";
 	};
 
+	/* User SD slot (SDC0) uses 1-bit mode: PF1=D0, PF2=CLK, PF3=CMD.
+	 * PF0/PF4/PF5 stay GPIO for the key matrix. */
 	mmc0_pf_pins: mmc0-pf-pins {
-		pins = "PF0", "PF1", "PF2";
+		pins = "PF1", "PF2", "PF3";
 		function = "mmc0";
 	};
 	mmc1_pc_pins: mmc1-pc-pins {
@@ -124,10 +126,17 @@
 	status = "okay";
 };
 
-/* Second (user) SD slot (SDC0, PF0-PF5) is not populated on X8: PF0/PF4/PF5
- * are the key matrix row/column lines, so keep SDC0 disabled. */
+/* Second (user) SD slot (SDC0, 1-bit on PF1-PF3). PF0/PF4/PF5 remain
+ * key matrix GPIOs, so enable only the 1-bit pins. */
 &mmc0 {
-	status = "disabled";
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc0_pf_pins>;
+	vmmc-supply = <&vcc3v3>;
+	vqmmc-supply = <&vcc3v3>;
+	broken-cd;
+	bus-width = <1>;
+	disable-wp;
+	status = "okay";
 };
 
 &usb_otg {
@@ -306,6 +315,7 @@
 	 */
 	panel: panel {
 		compatible = "x8,ili9806e";
+		x8,hw-rotate;
 		/*
 		 * No pinctrl node for PE8/PE9/PE10/PE12: the GPIO consumer
 		 * requests configure these pins as gpio_out through the
@@ -352,12 +362,24 @@
 };
 
 &lradc {
-	compatible = "x8,x8-power";
-	status = "okay";
-	x8,adc-exp = <1178>;
-	ext-power-gpios = <&pio 0 0 GPIO_ACTIVE_HIGH>;
-	power-switch-gpios = <&pio 4 3 GPIO_ACTIVE_HIGH>;
-	mcu-power-gpios = <&pio 4 2 GPIO_ACTIVE_HIGH>;
+	/* Replaced by battery@1c23400 so sysfs path matches MiyooCFW:
+	 * /sys/devices/platform/soc/1c23400.battery/power_supply/miyoo-battery
+	 */
+	status = "disabled";
+};
+
+/ {
+	soc {
+		battery@1c23400 {
+			compatible = "x8,x8-power";
+			reg = <0x01c23400 0x400>;
+			status = "okay";
+			x8,adc-exp = <1178>;
+			ext-power-gpios = <&pio 0 0 GPIO_ACTIVE_HIGH>;
+			power-switch-gpios = <&pio 4 3 GPIO_ACTIVE_HIGH>;
+			mcu-power-gpios = <&pio 4 2 GPIO_ACTIVE_HIGH>;
+		};
+	};
 };
 
 /* Internal F1C100s audio codec -> LM4890 speaker amplifier (PE11 = shutdown,
@@ -368,4 +390,19 @@
 		"Headphone", "HP",
 		"Speaker", "HP";
 	status = "okay";
+};
+
+/* Allwinner MACC 2D rotation engine (XRGB8888 dma-buf copy/rotate/mirror). */
+/ {
+	macc: macc@1c0e000 {
+		compatible = "allwinner,suniv-f1c100s-macc";
+		reg = <0x01c0e000 0x1000>;
+		clocks = <&ccu CLK_BUS_VE>, <&ccu CLK_VE>,
+			 <&ccu CLK_DRAM_VE>, <&ccu CLK_PLL_VE>;
+		clock-names = "bus", "mod", "ram", "pll";
+		resets = <&ccu RST_BUS_VE>;
+		reset-names = "bus";
+		interrupts = <34>;
+		status = "okay";
+	};
 };

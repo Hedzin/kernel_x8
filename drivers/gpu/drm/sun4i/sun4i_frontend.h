@@ -145,6 +145,11 @@ void sun4i_frontend_update_buffer(struct sun4i_frontend *frontend,
 				  struct drm_plane *plane);
 void sun4i_frontend_update_coord(struct sun4i_frontend *frontend,
 				 struct drm_plane *plane);
+void sun4i_frontend_update_coord_raw(struct sun4i_frontend *frontend,
+				     u32 src_w, u32 src_h,
+				     u32 out_w, u32 out_h);
+void sun4i_frontend_update_buffer_pa(struct sun4i_frontend *frontend,
+				     dma_addr_t pa, unsigned int stride);
 int sun4i_frontend_update_formats(struct sun4i_frontend *frontend,
 				  struct drm_plane *plane, uint32_t out_fmt);
 bool sun4i_frontend_format_is_supported(uint32_t fmt, uint64_t modifier);

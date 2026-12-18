@@ -242,7 +242,8 @@ static int x8_power_get_property(struct power_supply *psy,
 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
-		val->intval = p->voltage_mv * 1000;
+		/* MiyooCFW userspace (gmenu2x/daemon/miyooctl) expects mV. */
+		val->intval = p->voltage_mv;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY:
 		val->intval = p->capacity;

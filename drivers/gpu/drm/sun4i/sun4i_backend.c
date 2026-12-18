@@ -29,6 +29,7 @@
 #include "sun4i_drv.h"
 #include "sun4i_frontend.h"
 #include "sun4i_layer.h"
+#include "sun4i_x8.h"
 #include "sunxi_engine.h"
 
 struct sun4i_backend_quirks {
@@ -166,6 +167,16 @@ bool sun4i_backend_format_is_supported(uint32_t fmt, uint64_t modifier)
 			return true;
 
 	return false;
+}
+
+void sun4i_backend_update_layer_coord_size(struct sun4i_backend *backend,
+					   int layer, int x, int y,
+					   unsigned int w, unsigned int h)
+{
+	regmap_write(backend->engine.regs, SUN4I_BACKEND_LAYSIZE_REG(layer),
+		     SUN4I_BACKEND_LAYSIZE(w, h));
+	regmap_write(backend->engine.regs, SUN4I_BACKEND_LAYCOOR_REG(layer),
+		     SUN4I_BACKEND_LAYCOOR(x, y));
 }
 
 int sun4i_backend_update_layer_coord(struct sun4i_backend *backend,
@@ -438,9 +449,40 @@ static bool sun4i_backend_plane_uses_frontend(struct drm_plane_state *state)
 	return false;
 }
 
-static bool sun4i_backend_plane_is_supported(struct drm_plane_state *state,
-					     bool *uses_frontend)
+/*
+ * X8 hardware-rotated low-res mode: only the primary plane is supported and
+ * it must be exactly the logical 256x240 XRGB8888 framebuffer, so that MACC
+ * can rotate it into the 240x256 scratch buffer.
+ */
+static bool sun4i_x8_plane_can_rotate(struct drm_plane_state *state)
 {
+	struct sun4i_layer *layer = plane_to_sun4i_layer(state->plane);
+	struct drm_framebuffer *fb = state->fb;
+
+	if (!fb || layer->id != 0)
+		return false;
+	if (fb->format->format != DRM_FORMAT_XRGB8888 ||
+	    fb->modifier != DRM_FORMAT_MOD_LINEAR)
+		return false;
+	if (fb->width != SUN4I_X8_LOGICAL_W || fb->height != SUN4I_X8_LOGICAL_H)
+		return false;
+	if (state->src_x || state->src_y ||
+	    (state->src_w >> 16) != SUN4I_X8_LOGICAL_W ||
+	    (state->src_h >> 16) != SUN4I_X8_LOGICAL_H)
+		return false;
+
+	return true;
+}
+
+static bool sun4i_backend_plane_is_supported(struct drm_plane_state *state,
+					     bool *uses_frontend,
+					     bool force_frontend)
+{
+	if (force_frontend) {
+		*uses_frontend = true;
+		return true;
+	}
+
 	if (sun4i_backend_plane_uses_frontend(state)) {
 		*uses_frontend = true;
 		return true;
@@ -493,9 +535,23 @@ static int sun4i_backend_atomic_check(struct sunxi_engine *engine,
 		struct sun4i_layer_state *layer_state =
 			state_to_sun4i_layer_state(plane_state);
 		struct drm_framebuffer *fb = plane_state->fb;
+		bool x8_rotate = false;
+
+		if (sun4i_x8_logical_mode(&crtc_state->adjusted_mode)) {
+			if (plane->type != DRM_PLANE_TYPE_PRIMARY ||
+			    !sun4i_x8_plane_can_rotate(plane_state)) {
+				DRM_DEBUG_DRIVER("x8 logical mode: unsupported plane %d\n",
+						 plane->index);
+				return -EINVAL;
+			}
+			x8_rotate = true;
+		}
+
+		layer_state->hw_rotate = x8_rotate;
 
 		if (!sun4i_backend_plane_is_supported(plane_state,
-						      &layer_state->uses_frontend))
+						      &layer_state->uses_frontend,
+						      x8_rotate))
 			return -EINVAL;
 
 		if (layer_state->uses_frontend) {
@@ -641,12 +697,18 @@ static void sun4i_backend_mode_set(struct sunxi_engine *engine,
 				   const struct drm_display_mode *mode)
 {
 	bool interlaced = !!(mode->flags & DRM_MODE_FLAG_INTERLACE);
+	u32 w = mode->hdisplay, h = mode->vdisplay;
 
-	DRM_DEBUG_DRIVER("Updating global size W: %u H: %u\n",
-			 mode->hdisplay, mode->vdisplay);
+	/* X8 logical mode: the DE always scans the physical 480x800 frame. */
+	if (sun4i_x8_logical_mode(mode)) {
+		w = SUN4I_X8_PHYS_W;
+		h = SUN4I_X8_PHYS_H;
+	}
+
+	DRM_DEBUG_DRIVER("Updating global size W: %u H: %u\n", w, h);
 
 	regmap_write(engine->regs, SUN4I_BACKEND_DISSIZE_REG,
-		     SUN4I_BACKEND_DISSIZE(mode->hdisplay, mode->vdisplay));
+		     SUN4I_BACKEND_DISSIZE(w, h));
 
 	regmap_update_bits(engine->regs, SUN4I_BACKEND_MODCTL_REG,
 			   SUN4I_BACKEND_MODCTL_ITLMOD_EN,
@@ -925,6 +987,40 @@ static int sun4i_backend_bind(struct device *dev, struct device *master,
 
 	backend->quirks = quirks;
 
+	/*
+	 * X8 hardware-rotated low-res mode: MACC writes the rotated frame into
+	 * this physically contiguous scratch buffer, which is then scanned
+	 * out through the frontend scaler.
+	 */
+	backend->x8_dev = dev;
+	if (of_device_is_compatible(dev->of_node,
+				    "allwinner,suniv-f1c100s-display-backend")) {
+		unsigned int i;
+
+		backend->x8_rot_idx = 0;
+		for (i = 0; i < 2; i++) {
+			backend->x8_rot_buf[i] =
+				dma_alloc_coherent(dev, SUN4I_X8_ROT_SIZE,
+						   &backend->x8_rot_pa[i],
+						   GFP_KERNEL);
+			if (!backend->x8_rot_buf[i])
+				break;
+		}
+		if (i != 2) {
+			dev_warn(dev, "x8: no memory for double MACC scratch (got %u)\n", i);
+			while (i--)
+				dma_free_coherent(dev, SUN4I_X8_ROT_SIZE,
+						  backend->x8_rot_buf[i],
+						  backend->x8_rot_pa[i]);
+			backend->x8_rot_buf[0] = NULL;
+			backend->x8_rot_buf[1] = NULL;
+		} else {
+			dev_info(dev, "x8: double MACC scratch %u x %u bytes, pa %pad/%pad\n",
+				 2, SUN4I_X8_ROT_SIZE,
+				 &backend->x8_rot_pa[0], &backend->x8_rot_pa[1]);
+		}
+	}
+
 	return 0;
 
 err_disable_ram_clk:
@@ -943,6 +1039,16 @@ static void sun4i_backend_unbind(struct device *dev, struct device *master,
 				 void *data)
 {
 	struct sun4i_backend *backend = dev_get_drvdata(dev);
+
+	{
+		unsigned int i;
+
+		for (i = 0; i < 2; i++)
+			if (backend->x8_rot_buf[i])
+				dma_free_coherent(backend->x8_dev, SUN4I_X8_ROT_SIZE,
+						  backend->x8_rot_buf[i],
+						  backend->x8_rot_pa[i]);
+	}
 
 	list_del(&backend->engine.list);
 

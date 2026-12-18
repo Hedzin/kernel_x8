@@ -20,6 +20,7 @@
 #include <linux/regmap.h>
 #include <linux/reset.h>
 #include <linux/gpio/consumer.h>
+#include <linux/sun4i_codec.h>
 
 #include <sound/core.h>
 #include <sound/pcm.h>
@@ -323,6 +324,8 @@
 #define SUNIV_CODEC_ADC_MICBOOST	(0)
 
 #define SUNIV_CODEC_ADC_DBG		(0x4c)
+
+static struct sun4i_codec *suniv_f1c100s_codec;
 
 struct sun4i_codec {
 	struct device	*dev;
@@ -2414,6 +2417,9 @@ static int sun4i_codec_probe(struct platform_device *pdev)
 		goto err_assert_reset;
 	}
 
+	if (quirks == &suniv_f1c100s_codec_quirks)
+		suniv_f1c100s_codec = scodec;
+
 	return 0;
 
 err_assert_reset:
@@ -2429,11 +2435,33 @@ static void sun4i_codec_remove(struct platform_device *pdev)
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(card);
 
+	if (suniv_f1c100s_codec == scodec)
+		suniv_f1c100s_codec = NULL;
 	snd_soc_unregister_card(card);
 	if (scodec->rst)
 		reset_control_assert(scodec->rst);
 	clk_disable_unprepare(scodec->clk_apb);
 }
+
+int sun4i_codec_suniv_set_hp_volume(unsigned int vol)
+{
+	struct sun4i_codec *scodec = READ_ONCE(suniv_f1c100s_codec);
+	int ret;
+
+	if (!scodec)
+		return -ENODEV;
+	if (vol > 9)
+		vol = 9;
+
+	ret = clk_prepare_enable(scodec->clk_module);
+	if (ret)
+		return ret;
+	ret = regmap_update_bits(scodec->regmap, SUNIV_CODEC_OM_DACA_CTRL,
+				 0x3f, vol * 6);
+	clk_disable_unprepare(scodec->clk_module);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(sun4i_codec_suniv_set_hp_volume);
 
 static struct platform_driver sun4i_codec_driver = {
 	.driver = {

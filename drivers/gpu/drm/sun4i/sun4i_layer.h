@@ -22,6 +22,7 @@ struct sun4i_layer_state {
 	struct drm_plane_state	state;
 	unsigned int		pipe;
 	bool			uses_frontend;
+	bool			hw_rotate;
 };
 
 static inline struct sun4i_layer *

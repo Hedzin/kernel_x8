@@ -536,6 +536,48 @@ void sun4i_frontend_update_coord(struct sun4i_frontend *frontend,
 }
 EXPORT_SYMBOL(sun4i_frontend_update_coord);
 
+/*
+ * X8 hardware-rotated mode: program the scaler for the rotated scratch
+ * buffer (packed RGB, no subsampling) instead of plane->state.
+ */
+void sun4i_frontend_update_coord_raw(struct sun4i_frontend *frontend,
+				     u32 src_w, u32 src_h,
+				     u32 out_w, u32 out_h)
+{
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH0_INSIZE_REG,
+		     SUN4I_FRONTEND_INSIZE(src_h, src_w));
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH1_INSIZE_REG,
+		     SUN4I_FRONTEND_INSIZE(src_h, src_w));
+
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH0_OUTSIZE_REG,
+		     SUN4I_FRONTEND_OUTSIZE(out_h, out_w));
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH1_OUTSIZE_REG,
+		     SUN4I_FRONTEND_OUTSIZE(out_h, out_w));
+
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH0_HORZFACT_REG,
+		     (src_w << 16) / out_w);
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH1_HORZFACT_REG,
+		     (src_w << 16) / out_w);
+
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH0_VERTFACT_REG,
+		     (src_h << 16) / out_h);
+	regmap_write(frontend->regs, SUN4I_FRONTEND_CH1_VERTFACT_REG,
+		     (src_h << 16) / out_h);
+
+	regmap_write_bits(frontend->regs, SUN4I_FRONTEND_FRM_CTRL_REG,
+			  SUN4I_FRONTEND_FRM_CTRL_REG_RDY,
+			  SUN4I_FRONTEND_FRM_CTRL_REG_RDY);
+}
+EXPORT_SYMBOL(sun4i_frontend_update_coord_raw);
+
+void sun4i_frontend_update_buffer_pa(struct sun4i_frontend *frontend,
+				     dma_addr_t pa, unsigned int stride)
+{
+	regmap_write(frontend->regs, SUN4I_FRONTEND_LINESTRD0_REG, stride);
+	regmap_write(frontend->regs, SUN4I_FRONTEND_BUF_ADDR0_REG, pa);
+}
+EXPORT_SYMBOL(sun4i_frontend_update_buffer_pa);
+
 int sun4i_frontend_enable(struct sun4i_frontend *frontend)
 {
 	regmap_write_bits(frontend->regs, SUN4I_FRONTEND_FRM_CTRL_REG,

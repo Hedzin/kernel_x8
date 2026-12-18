@@ -166,6 +166,8 @@
 #define SUN4I_BACKEND_NUM_FRONTEND_LAYERS	1
 #define SUN4I_BACKEND_NUM_YUV_PLANES		1
 
+struct device;
+
 struct sun4i_backend {
 	struct sunxi_engine	engine;
 	struct sun4i_frontend	*frontend;
@@ -184,6 +186,12 @@ struct sun4i_backend {
 	bool			frontend_teardown;
 
 	const struct sun4i_backend_quirks	*quirks;
+
+	/* X8 hardware-rotated low-res mode: double-buffered MACC scratch */
+	struct device		*x8_dev;
+	void			*x8_rot_buf[2];
+	dma_addr_t		x8_rot_pa[2];
+	unsigned int		x8_rot_idx;
 };
 
 static inline struct sun4i_backend *
@@ -197,6 +205,9 @@ void sun4i_backend_layer_enable(struct sun4i_backend *backend,
 bool sun4i_backend_format_is_supported(uint32_t fmt, uint64_t modifier);
 int sun4i_backend_update_layer_coord(struct sun4i_backend *backend,
 				     int layer, struct drm_plane *plane);
+void sun4i_backend_update_layer_coord_size(struct sun4i_backend *backend,
+					   int layer, int x, int y,
+					   unsigned int w, unsigned int h);
 int sun4i_backend_update_layer_formats(struct sun4i_backend *backend,
 				       int layer, struct drm_plane *plane);
 int sun4i_backend_update_layer_buffer(struct sun4i_backend *backend,

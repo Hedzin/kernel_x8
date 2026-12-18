@@ -22,6 +22,9 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/timer.h>
+#if IS_ENABLED(CONFIG_X8_MIYOO_COMPAT)
+#include <linux/x8_miyoo_compat.h>
+#endif
 
 #define X8_POLL_MS		20
 #define X8_DEBOUNCE		2
@@ -259,8 +262,15 @@ static void x8_poll(struct timer_list *t)
 				x8_report_key(p, x8_adc_keymap[p->adc_active],
 					      false);
 			p->adc_active = a;
-			if (a >= 0)
+			if (a >= 0) {
 				x8_report_key(p, x8_adc_keymap[a], true);
+#if IS_ENABLED(CONFIG_X8_MIYOO_COMPAT)
+				if (x8_adc_keymap[a] == KEY_VOLUMEUP)
+					x8_miyoo_volume_step(1);
+				else if (x8_adc_keymap[a] == KEY_VOLUMEDOWN)
+					x8_miyoo_volume_step(-1);
+#endif
+			}
 		}
 		input_sync(p->input);
 	}

@@ -7,6 +7,8 @@
 #ifndef _DT_BINDINGS_CLK_SUNIV_F1C100S_H_
 #define _DT_BINDINGS_CLK_SUNIV_F1C100S_H_
 
+#define CLK_PLL_VE		8
+
 #define CLK_CPU			11
 
 #define CLK_BUS_DMA		14

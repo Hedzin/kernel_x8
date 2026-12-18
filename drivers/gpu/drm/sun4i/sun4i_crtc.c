@@ -66,18 +66,15 @@ static void sun4i_crtc_atomic_begin(struct drm_crtc *crtc,
 	struct drm_crtc_state *old_state = drm_atomic_get_old_crtc_state(state,
 									 crtc);
 	struct sun4i_crtc *scrtc = drm_crtc_to_sun4i_crtc(crtc);
-	struct drm_device *dev = crtc->dev;
 	struct sunxi_engine *engine = scrtc->engine;
-	unsigned long flags;
 
-	if (crtc->state->event) {
-		WARN_ON(drm_crtc_vblank_get(crtc) != 0);
-
-		spin_lock_irqsave(&dev->event_lock, flags);
-		scrtc->event = crtc->state->event;
-		spin_unlock_irqrestore(&dev->event_lock, flags);
-		crtc->state->event = NULL;
-	}
+	/*
+	 * X8: do not grab crtc->state->event here.  The plane update may take
+	 * several ms (MACC rotation), and arming the event before that lets a
+	 * vblank IRQ deliver FLIP_COMPLETE before the new frame is actually
+	 * committed.  atomic_flush() arms it after sunxi_engine_commit(), so
+	 * the event fires on the vblank that latches the new registers.
+	 */
 
 	if (engine->ops->atomic_begin)
 		engine->ops->atomic_begin(engine, old_state);
