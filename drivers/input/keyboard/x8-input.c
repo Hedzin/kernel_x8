@@ -262,15 +262,13 @@ static void x8_poll(struct timer_list *t)
 	mraw = (int)x8_matrix_scan();
 	m = x8_debounce(&p->mat_db, mraw);
 
-	if (m > 0) {
-		araw = -1;
-	} else {
-		v = x8_tp_read_avg(p);
-		araw = x8_adc_decode(v);
-		/* ePOS keeps the pressed ladder key through dead bands */
-		if (araw < 0 && p->adc_active >= 0 && v <= 1600)
-			araw = p->adc_active;
-	}
+	/* Always scan the ADC ladder: RESET/MENU+matrix hotkey combos press
+	 * both a matrix key and an ADC key at the same time. */
+	v = x8_tp_read_avg(p);
+	araw = x8_adc_decode(v);
+	/* ePOS keeps the pressed ladder key through dead bands */
+	if (araw < 0 && p->adc_active >= 0 && v <= 1600)
+		araw = p->adc_active;
 	a = x8_debounce(&p->adc_db, araw);
 
 	adc_changed = a != p->adc_active;
