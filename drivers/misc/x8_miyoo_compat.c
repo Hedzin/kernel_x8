@@ -48,8 +48,20 @@ static unsigned long miyoo_volume = 5;
 static unsigned long miyoo_kbd_ver;
 static unsigned long miyoo_layout = 1;
 static unsigned long miyoo_hotkey;
+static bool miyoo_hotkey_custom;
 static unsigned long miyoo_lockkey;
 static unsigned long miyoo_tefix;
+
+void x8_miyoo_hotkey_report(unsigned int code)
+{
+	if (!code)
+		return;
+
+	mutex_lock(&miyoo_compat_lock);
+	if (miyoo_hotkey_custom)
+		miyoo_hotkey = code;
+	mutex_unlock(&miyoo_compat_lock);
+}
 
 void x8_miyoo_volume_step(int delta)
 {
@@ -108,11 +120,14 @@ static long miyoo_kbd_ioctl(struct file *file, unsigned int cmd,
 	case MIYOO_KBD_GET_HOTKEY:
 		mutex_lock(&miyoo_compat_lock);
 		val = miyoo_hotkey;
+		miyoo_hotkey = 0;
 		mutex_unlock(&miyoo_compat_lock);
 		return put_user(val, (unsigned long __user *)arg) ? -EFAULT : 0;
 	case MIYOO_KBD_SET_HOTKEY:
 		mutex_lock(&miyoo_compat_lock);
-		miyoo_hotkey = arg;
+		miyoo_hotkey_custom = arg != 0;
+		if (!miyoo_hotkey_custom)
+			miyoo_hotkey = 0;
 		mutex_unlock(&miyoo_compat_lock);
 		return 0;
 	case MIYOO_KBD_SET_VER:
@@ -161,9 +176,11 @@ static long miyoo_fb0_ioctl(struct file *file, unsigned int cmd,
 		val = miyoo_tefix;
 		mutex_unlock(&miyoo_compat_lock);
 		return put_user(val, (unsigned long __user *)arg) ? -EFAULT : 0;
+	case MIYOO_FB0_GET_VER:
+		/* Old Miyoo fb driver: daemon uses the sysfs blink path. */
+		return put_user(0UL, (unsigned long __user *)arg) ? -EFAULT : 0;
 	case MIYOO_FB0_PUT_OSD:
 	case MIYOO_FB0_SET_MODE:
-	case MIYOO_FB0_GET_VER:
 	case MIYOO_FB0_SET_FLIP:
 	case MIYOO_FB0_SET_FPBP:
 	case MIYOO_FB0_GET_FPBP:

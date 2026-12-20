@@ -68,6 +68,7 @@ static const unsigned short x8_matrix_keymap[2][4] = {
  * band0..8 = R1, R2, L2, L1, SELECT, MENU, START, VOL+, VOL-.
  */
 #define X8_ADC_BANDS		9
+#define X8_ADC_RESET_BAND	5	/* MENU/RESET -> KEY_RIGHTCTRL */
 static const unsigned short x8_adc_keymap[X8_ADC_BANDS] = {
 	KEY_BACKSPACE, KEY_PAGEDOWN, KEY_PAGEUP, KEY_TAB, KEY_ESC,
 	KEY_RIGHTCTRL, KEY_ENTER, KEY_VOLUMEUP, KEY_VOLUMEDOWN,
@@ -89,7 +90,35 @@ struct x8_input {
 	u32 adc_raw;
 	int mat_active;		/* debounced bitmask, 8 bits = 2x4 matrix */
 	int adc_active;
+	int out_mat;		/* matrix keys currently reported to evdev */
+	int out_adc;		/* ADC key band currently reported, -1 if none */
+	int reset_was_down;
+	int reset_hotkey_ok;	/* RESET was pressed before any other key */
+	int reset_hotkey_seen;	/* a RESET+key combo fired during this press */
+	int reset_tap;		/* 1 = report RESET press, 2 = report release */
 };
+
+/* MiyooCFW hotkey index for RESET + matrix key (x:a:y:b:up:down:left:right:select:start:l2:r2) */
+static unsigned int x8_hotkey_index(int m)
+{
+	if (m & BIT(0))
+		return 1;	/* X (KEY_LEFTSHIFT) */
+	if (m & BIT(5))
+		return 2;	/* A (KEY_LEFTALT) */
+	if (m & BIT(1))
+		return 3;	/* Y (KEY_SPACE) */
+	if (m & BIT(4))
+		return 4;	/* B (KEY_LEFTCTRL) */
+	if (m & BIT(2))
+		return 5;	/* UP */
+	if (m & BIT(6))
+		return 6;	/* DOWN */
+	if (m & BIT(3))
+		return 7;	/* LEFT */
+	if (m & BIT(7))
+		return 8;	/* RIGHT */
+	return 0;
+}
 
 static int x8_debounce(struct x8_debounce *d, int raw)
 {
@@ -227,7 +256,8 @@ static void x8_poll(struct timer_list *t)
 {
 	struct x8_input *p = from_timer(p, t, timer);
 	int mraw, m, araw, a, v = -1, i;
-	bool matrix_changed, adc_changed;
+	bool adc_changed, reset_now, reset_prev, changed = false;
+	int want_mat, want_adc;
 
 	mraw = (int)x8_matrix_scan();
 	m = x8_debounce(&p->mat_db, mraw);
@@ -243,37 +273,81 @@ static void x8_poll(struct timer_list *t)
 	}
 	a = x8_debounce(&p->adc_db, araw);
 
-	matrix_changed = m >= 0 && m != p->mat_active;
 	adc_changed = a != p->adc_active;
-	if (matrix_changed || adc_changed) {
-		if (matrix_changed) {
-			for (i = 0; i < 8; i++) {
-				if (((m ^ p->mat_active) & BIT(i))) {
-					unsigned int code =
-						x8_matrix_keymap[i / 4][i % 4];
-					input_report_key(p->input, code,
-							 (m & BIT(i)) != 0);
-				}
-			}
-			p->mat_active = m;
-		}
-		if (adc_changed) {
-			if (p->adc_active >= 0)
-				x8_report_key(p, x8_adc_keymap[p->adc_active],
-					      false);
-			p->adc_active = a;
-			if (a >= 0) {
-				x8_report_key(p, x8_adc_keymap[a], true);
+	if (adc_changed) {
+		if (a >= 0) {
 #if IS_ENABLED(CONFIG_X8_MIYOO_COMPAT)
-				if (x8_adc_keymap[a] == KEY_VOLUMEUP)
-					x8_miyoo_volume_step(1);
-				else if (x8_adc_keymap[a] == KEY_VOLUMEDOWN)
-					x8_miyoo_volume_step(-1);
+			if (x8_adc_keymap[a] == KEY_VOLUMEUP)
+				x8_miyoo_volume_step(1);
+			else if (x8_adc_keymap[a] == KEY_VOLUMEDOWN)
+				x8_miyoo_volume_step(-1);
+#endif
+		}
+		p->adc_active = a;
+	}
+	p->mat_active = m;
+
+	reset_now = (a == X8_ADC_RESET_BAND);
+	reset_prev = p->reset_was_down;
+	p->reset_was_down = reset_now;
+	if (reset_now && !reset_prev) {
+		p->reset_hotkey_ok = (m == 0);
+		p->reset_hotkey_seen = 0;
+	}
+	if (!reset_now && reset_prev) {
+		if (p->reset_hotkey_ok && !p->reset_hotkey_seen &&
+		    !p->reset_tap)
+			p->reset_tap = 1;
+		p->reset_hotkey_ok = 0;
+		p->reset_hotkey_seen = 0;
+	}
+
+	want_mat = m;
+	want_adc = a;
+	if (reset_now) {
+		want_adc = -1;
+		if (p->reset_hotkey_ok) {
+			unsigned int idx = x8_hotkey_index(m);
+
+			if (idx) {
+				p->reset_hotkey_seen = 1;
+#if IS_ENABLED(CONFIG_X8_MIYOO_COMPAT)
+				x8_miyoo_hotkey_report(idx);
 #endif
 			}
+			want_mat = p->out_mat;
 		}
-		input_sync(p->input);
 	}
+
+	if (want_mat != p->out_mat) {
+		for (i = 0; i < 8; i++) {
+			if ((want_mat ^ p->out_mat) & BIT(i)) {
+				x8_report_key(p, x8_matrix_keymap[i / 4][i % 4],
+					      (want_mat & BIT(i)) != 0);
+			}
+		}
+		p->out_mat = want_mat;
+		changed = true;
+	}
+	if (want_adc != p->out_adc) {
+		if (p->out_adc >= 0)
+			x8_report_key(p, x8_adc_keymap[p->out_adc], false);
+		if (want_adc >= 0)
+			x8_report_key(p, x8_adc_keymap[want_adc], true);
+		p->out_adc = want_adc;
+		changed = true;
+	}
+	if (p->reset_tap == 1) {
+		x8_report_key(p, KEY_RIGHTCTRL, true);
+		p->reset_tap = 2;
+		changed = true;
+	} else if (p->reset_tap == 2) {
+		x8_report_key(p, KEY_RIGHTCTRL, false);
+		p->reset_tap = 0;
+		changed = true;
+	}
+	if (changed)
+		input_sync(p->input);
 
 	mod_timer(&p->timer, jiffies + msecs_to_jiffies(X8_POLL_MS));
 }
@@ -304,6 +378,8 @@ static int x8_input_probe(struct platform_device *pdev)
 	p->adc_db.stable = -1;
 	p->mat_active = 0;
 	p->adc_active = -1;
+	p->out_mat = 0;
+	p->out_adc = -1;
 	p->adc_raw = 0xffff;
 
 	for (i = 0; i < 2; i++) {
