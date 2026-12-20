@@ -25,14 +25,23 @@ snapshot commit (upstream history is not included).
 - **Input** (`x8-input`): 2x4 GPIO key matrix plus PA3 (TPY2) ADC resistor
   ladder (R1/R2/L2/L1, SELECT, MENU/MODE, START, VOL+/VOL-), digital sticks
   as parallel matrix contacts, standard `EV_KEY` evdev events with
-  Miyoo-compatible keycodes.  VOL+/VOL- also step the `miyoo_snd` volume.
+  Miyoo-compatible keycodes.  The ADC ladder is always scanned together with
+  the matrix so MENU/RESET + matrix hotkey combos are recognized.  RESET/MENU
+  + matrix combinations are suppressed from evdev and reported as MiyooCFW
+  hotkey indices through `/dev/miyoo_kbd` (`x8_miyoo_hotkey_report()`);
+  a lone RESET produces a short KEY_RIGHTCTRL tap.  VOL+/VOL- also step the
+  `miyoo_snd` volume directly.
 - **Power / battery** (`x8_power`): `miyoo-battery` power_supply at
   `/sys/devices/platform/soc/1c23400.battery/power_supply/miyoo-battery`
   (LRADC voltage in mV, capacity, charging/full status, external power) and
   poweroff through PE2 to the power MCU.
 - **MiyooCFW compatibility devices** (`x8_miyoo_compat.c`):
   `/dev/miyoo_snd` (volume 0..9 -> F1C100s HP volume; jack/TV jack false),
-  `/dev/miyoo_kbd` and `/dev/miyoo_fb0` (ABI-compatible no-op/storage ioctls).
+  `/dev/miyoo_kbd` (`GET_HOTKEY` reads and clears the queued hotkey code,
+  `SET_HOTKEY` toggles custom-hotkey mode, layout/version storage),
+  `/dev/miyoo_fb0` (TEFIX storage, `GET_VER` returns 0 for the sysfs
+  backlight-blink path; `PUT_OSD`/mode/flip/fp-bp are ABI-compatible no-ops,
+  as in upstream MiyooCFW framebuffer drivers).
 - **Audio** (`sun4i-dma`, `sun4i-codec`): F1C100s support backported from
   v6.13 (sun4i DMA quirks/reset, suniv codec), ALSA card + OSS emulation
   (`/dev/dsp`, `/dev/mixer`). The LM4890 speaker amplifier is enabled by PE11
